@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Add Host | Inventory{% endblock %}
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Create</p>
+    <h1>{{ page_title }}</h1>
+    <p class="lede">{{ page_intro }}</p>
+  </div>
+</section>
+
+{% if not machine %}
+<section class="panel narrow-panel">
+  <h2>Import inventory</h2>
+  <form method="post" action="/imports/inventory/upload" class="stack" enctype="multipart/form-data">
+    <label>Upload local file
+      <input type="file" name="inventory_file" accept=".json,.html,.txt" required />
+    </label>
+    <p class="subtle">Upload a local ansible-cmdb JSON file or an overview HTML export directly from your machine.</p>
+    <div class="actions">
+      <button type="submit">Upload and import</button>
+    </div>
+  </form>
+  <hr />
+  <form method="post" action="/imports/inventory" class="stack">
+    <label>Source file path
+      <input type="text" name="source_path" value="{{ default_import_path }}" placeholder="/app/invent.json or /app/overview.html.txt" required />
+    </label>
+    <p class="subtle">Supported sources: ansible-cmdb JSON and overview HTML exports mounted inside the container.</p>
+    <div class="actions">
+      <button type="submit">Import inventory</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel narrow-panel">
+  <form method="post" action="{{ form_action }}" class="stack">
+    <div class="split">
+      <label>Name<input type="text" name="name" value="{{ machine.name if machine else '' }}" required /></label>
+      <label>OS<input type="text" name="os_name" value="{{ machine.os_name if machine else '' }}" required /></label>
+    </div>
+    <div class="split">
+      <label>Kernel<input type="text" name="kernel" value="{{ machine.kernel if machine else '' }}" /></label>
+      <label>CPU<input type="text" name="cpu_type" value="{{ machine.cpu_type if machine else '' }}" /></label>
+    </div>
+    <div class="split">
+      <label>vCPUs<input type="number" name="vcpus" min="0" value="{{ machine.vcpus if machine else '' }}" required /></label>
+      <label>RAM GiB<input type="number" step="0.1" name="ram_gib" min="0" value="{{ machine.ram_gib if machine else '' }}" required /></label>
+    </div>
+    <div class="split">
+      <label>Interfaces<input type="number" name="nr_of_ifaces" min="0" value="{{ machine.nr_of_ifaces if machine else 0 }}" /></label>
+      <label>Product<input type="text" name="product_name" value="{{ machine.product_name if machine else '' }}" /></label>
+    </div>
+    <div class="split">
+      <label>Vendor<input type="text" name="vendor" value="{{ machine.vendor if machine else '' }}" /></label>
+      <label>Architecture<input type="text" name="architecture" value="{{ machine.architecture if machine else '' }}" /></label>
+    </div>
+    <div class="split">
+      <label>Hostname<input type="text" name="hostname" value="{{ machine.hostname if machine else '' }}" /></label>
+      <label>FQDN<input type="text" name="fqdn" value="{{ machine.fqdn if machine else '' }}" /></label>
+    </div>
+    <div class="split">
+      <label>Domain<input type="text" name="domain" value="{{ machine.domain if machine else '' }}" /></label>
+      <label>IPv4<input type="text" name="ipv4" value="{{ machine.ipv4 if machine else '' }}" /></label>
+    </div>
+    <div class="split">
+      <label>IPv6<input type="text" name="ipv6" value="{{ machine.ipv6 if machine else '' }}" /></label>
+      <label>Machine type
+        <select name="machine_type">
+          <option value="Unknown" {% if not machine or machine.machine_type == 'Unknown' %}selected{% endif %}>Unknown</option>
+          <option value="Virtual" {% if machine and machine.machine_type == 'Virtual' %}selected{% endif %}>Virtual</option>
+          <option value="Physical" {% if machine and machine.machine_type == 'Physical' %}selected{% endif %}>Physical</option>
+        </select>
+      </label>
+    </div>
+    <div class="split">
+      <label>Reachability
+        <select name="reachability">
+          <option value="Unknown" {% if not machine or machine.reachability == 'Unknown' %}selected{% endif %}>Unknown</option>
+          <option value="Reachable" {% if machine and machine.reachability == 'Reachable' %}selected{% endif %}>Reachable</option>
+          <option value="Unreachable" {% if machine and machine.reachability == 'Unreachable' %}selected{% endif %}>Unreachable</option>
+        </select>
+      </label>
+    </div>
+    <div class="split">
+      <label>Uptime<input type="text" name="uptime_text" value="{{ machine.uptime_text if machine else '' }}" placeholder="e.g. 12 days 4 hours" /></label>
+      <label>Vulnerability status
+        <select name="vulnerability_status">
+          <option value="Unknown" {% if not machine or machine.vulnerability_status == 'Unknown' %}selected{% endif %}>Unknown</option>
+          <option value="Healthy" {% if machine and machine.vulnerability_status == 'Healthy' %}selected{% endif %}>Healthy</option>
+          <option value="Needs review" {% if machine and machine.vulnerability_status == 'Needs review' %}selected{% endif %}>Needs review</option>
+          <option value="Critical" {% if machine and machine.vulnerability_status == 'Critical' %}selected{% endif %}>Critical</option>
+        </select>
+      </label>
+    </div>
+    <label>Host groups
+      <select name="group_ids" multiple size="8">
+        {% for group in groups %}
+        <option value="{{ group.id }}" {% if machine and group in machine.groups %}selected{% endif %}>{{ group.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Notes<textarea name="notes" rows="4">{{ machine.notes if machine else '' }}</textarea></label>
+    <div class="actions">
+      <button type="submit">{{ submit_label }}</button>
+      <a class="secondary" href="/machines">Back to machines</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

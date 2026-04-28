@@ -1,0 +1,477 @@
+{% extends "base.html" %}
+{% block title %}Machines | Inventory{% endblock %}
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Overview</p>
+    <h1>Machines</h1>
+    <p class="lede">Filter directly inside the table, click headers to sort, select many nodes, and export clean CSV files.</p>
+  </div>
+  <div class="stats">
+    <article class="stat-card"><span>Machines</span><strong>{{ stats.count }}</strong></article>
+    <article class="stat-card"><span>Virtual machines</span><strong>{{ stats.virtual_count }}</strong></article>
+    <article class="stat-card"><span>Physical machines</span><strong>{{ stats.physical_count }}</strong></article>
+    <article class="stat-card"><span>Unknown type</span><strong>{{ stats.unknown_count }}</strong></article>
+  </div>
+</section>
+
+<section class="grid dashboard-grid">
+  <article class="panel">
+    <div class="chart-head">
+      <div>
+        <h2>Machine type split</h2>
+        <p class="subtle">Total machines by type</p>
+      </div>
+    </div>
+    <div class="donut-layout">
+      <div
+        class="donut-chart"
+        style="--virtual: {{ chart_data.counts.virtual }}; --physical: {{ chart_data.counts.physical }}; --unknown: {{ chart_data.counts.unknown }}; --total: {{ stats.count or 1 }};"
+      >
+        <div class="donut-center">
+          <strong>{{ stats.count }}</strong>
+          <span>Total</span>
+        </div>
+      </div>
+      <div class="legend-list">
+        <div class="legend-row"><span class="legend-dot virtual"></span><span>Virtual</span><strong>{{ chart_data.counts.virtual }}</strong></div>
+        <div class="legend-row"><span class="legend-dot physical"></span><span>Physical</span><strong>{{ chart_data.counts.physical }}</strong></div>
+        <div class="legend-row"><span class="legend-dot unknown"></span><span>Unknown</span><strong>{{ chart_data.counts.unknown }}</strong></div>
+      </div>
+    </div>
+  </article>
+
+  <article class="panel">
+    <div class="chart-head">
+      <div>
+        <h2>CPU capacity</h2>
+        <p class="subtle">vCPU totals by machine type</p>
+      </div>
+      <strong>{{ stats.total_vcpus }} vCPU</strong>
+    </div>
+    <div class="bars">
+      <div class="bar-row">
+        <div class="bar-label">Virtual</div>
+        <div class="bar-track"><div class="bar-fill virtual-fill" style="width: {{ ((chart_data.capacity.vcpus.virtual / (stats.total_vcpus or 1)) * 100)|round(1) }}%"></div></div>
+        <div class="bar-value">{{ chart_data.capacity.vcpus.virtual }}</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">Physical</div>
+        <div class="bar-track"><div class="bar-fill physical-fill" style="width: {{ ((chart_data.capacity.vcpus.physical / (stats.total_vcpus or 1)) * 100)|round(1) }}%"></div></div>
+        <div class="bar-value">{{ chart_data.capacity.vcpus.physical }}</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">Unknown</div>
+        <div class="bar-track"><div class="bar-fill unknown-fill" style="width: {{ ((chart_data.capacity.vcpus.unknown / (stats.total_vcpus or 1)) * 100)|round(1) }}%"></div></div>
+        <div class="bar-value">{{ chart_data.capacity.vcpus.unknown }}</div>
+      </div>
+    </div>
+  </article>
+
+  <article class="panel">
+    <div class="chart-head">
+      <div>
+        <h2>RAM capacity</h2>
+        <p class="subtle">RAM totals by machine type</p>
+      </div>
+      <strong>{{ stats.total_ram_gib }} GiB</strong>
+    </div>
+    <div class="bars">
+      <div class="bar-row">
+        <div class="bar-label">Virtual</div>
+        <div class="bar-track"><div class="bar-fill virtual-fill" style="width: {{ ((chart_data.capacity.ram_gib.virtual / (stats.total_ram_gib or 1)) * 100)|round(1) }}%"></div></div>
+        <div class="bar-value">{{ chart_data.capacity.ram_gib.virtual }}</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">Physical</div>
+        <div class="bar-track"><div class="bar-fill physical-fill" style="width: {{ ((chart_data.capacity.ram_gib.physical / (stats.total_ram_gib or 1)) * 100)|round(1) }}%"></div></div>
+        <div class="bar-value">{{ chart_data.capacity.ram_gib.physical }}</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">Unknown</div>
+        <div class="bar-track"><div class="bar-fill unknown-fill" style="width: {{ ((chart_data.capacity.ram_gib.unknown / (stats.total_ram_gib or 1)) * 100)|round(1) }}%"></div></div>
+        <div class="bar-value">{{ chart_data.capacity.ram_gib.unknown }}</div>
+      </div>
+    </div>
+  </article>
+</section>
+
+<section class="panel table-panel">
+  <div class="table-toolbar">
+    <div class="toolbar-left">
+      <label>Rows per page
+        <select id="page-size">
+          <option value="10">10</option>
+          <option value="20" selected>20</option>
+          <option value="100">100</option>
+        </select>
+      </label>
+      <button type="button" class="secondary" id="select-visible">Select visible</button>
+      <button type="button" class="secondary" id="clear-selection">Clear selection</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table id="machines-table">
+      <thead>
+        <tr>
+          <th><input type="checkbox" id="select-all-toggle" /></th>
+          <th class="sortable" data-sort="name">Name</th>
+          <th class="sortable" data-sort="groups">Groups</th>
+          <th class="sortable" data-sort="os_name">OS</th>
+          <th class="sortable" data-sort="kernel">Kernel</th>
+          <th class="sortable" data-sort="cpu_type">CPU</th>
+          <th class="sortable" data-sort="machine_type">Machine type</th>
+          <th class="sortable numeric" data-sort="vcpus">vCPUs</th>
+          <th class="sortable numeric" data-sort="ram_gib">RAM</th>
+          <th class="sortable" data-sort="ipv4">IPv4</th>
+          <th class="sortable" data-sort="product_name">Product</th>
+          <th class="actions-header">
+            <div class="actions-menu-wrap">
+              <button type="button" class="secondary action-link" data-menu-toggle="bulk-actions-menu">Actions</button>
+              <div class="actions-menu" id="bulk-actions-menu">
+                <label>Add selected to group(s)
+                  <select id="bulk-group-select" multiple size="5">
+                    {% for group in groups %}
+                    <option value="{{ group.id }}">{{ group.name }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <button type="button" class="secondary" id="apply-groups">Add to group(s)</button>
+                <button type="button" class="danger" id="delete-selected">Delete selected</button>
+              </div>
+            </div>
+          </th>
+        </tr>
+        <tr class="filter-row">
+          <th></th>
+          <th><input type="text" id="filter-name" placeholder="Filter name" /></th>
+          <th>
+            <select id="filter-group">
+              <option value="">All</option>
+              {% for group in groups %}
+              <option value="{{ group.name }}">{{ group.name }}</option>
+              {% endfor %}
+            </select>
+          </th>
+          <th>
+            <select id="filter-os">
+              <option value="">All</option>
+              {% for option in filter_options.os_name %}
+              <option value="{{ option }}">{{ option }}</option>
+              {% endfor %}
+            </select>
+          </th>
+          <th><input type="text" id="filter-kernel" placeholder="Kernel" /></th>
+          <th>
+            <select id="filter-cpu">
+              <option value="">All</option>
+              {% for option in filter_options.cpu_type %}
+              <option value="{{ option }}">{{ option }}</option>
+              {% endfor %}
+            </select>
+          </th>
+          <th>
+            <select id="filter-machine-type">
+              <option value="">All</option>
+              {% for option in filter_options.machine_type %}
+              <option value="{{ option }}">{{ option }}</option>
+              {% endfor %}
+            </select>
+          </th>
+          <th><input type="number" id="filter-vcpus" placeholder="Min" min="0" /></th>
+          <th><input type="number" id="filter-ram" placeholder="Min" min="0" step="0.1" /></th>
+          <th><input type="text" id="filter-ipv4" placeholder="IPv4" /></th>
+          <th>
+            <select id="filter-product">
+              <option value="">All</option>
+              {% for option in filter_options.product_name %}
+              <option value="{{ option }}">{{ option }}</option>
+              {% endfor %}
+            </select>
+          </th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for machine in machines %}
+        <tr
+          data-id="{{ machine.id }}"
+          data-name="{{ machine.name }}"
+          data-groups="{{ machine.groups | map(attribute='name') | join(', ') }}"
+          data-os_name="{{ machine.os_name }}"
+          data-kernel="{{ machine.kernel }}"
+          data-cpu_type="{{ machine.cpu_type }}"
+          data-machine_type="{{ machine.machine_type }}"
+          data-vcpus="{{ machine.vcpus }}"
+          data-ram_gib="{{ machine.ram_gib }}"
+          data-ipv4="{{ machine.ipv4 }}"
+          data-product_name="{{ machine.product_name }}"
+        >
+          <td><input type="checkbox" class="row-check" value="{{ machine.id }}" /></td>
+          <td><a class="machine-link" href="/machines/{{ machine.id }}">{{ machine.name }}</a></td>
+          <td>{{ machine.groups | map(attribute='name') | join(', ') or 'None' }}</td>
+          <td>{{ machine.os_name }}</td>
+          <td>{{ machine.kernel }}</td>
+          <td>{{ machine.cpu_type }}</td>
+          <td>{{ machine.machine_type }}</td>
+          <td>{{ machine.vcpus }}</td>
+          <td>{{ machine.ram_gib }} GiB</td>
+          <td>{{ machine.ipv4 }}</td>
+          <td>{{ machine.product_name }}</td>
+          <td class="actions-cell">
+            <div class="actions-menu-wrap row-actions-wrap">
+              <button type="button" class="secondary action-link" data-menu-toggle="row-actions-{{ machine.id }}">Actions</button>
+              <div class="actions-menu row-actions-menu" id="row-actions-{{ machine.id }}">
+                <a class="secondary action-item" href="/machines/{{ machine.id }}/edit">Edit</a>
+                <a class="secondary action-item" href="/machines/{{ machine.id }}">Assign groups</a>
+                <button type="button" class="danger action-item" onclick="deleteMachine({{ machine.id }})">Delete</button>
+              </div>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-footer">
+    <div id="table-status" class="subtle"></div>
+    <div class="pagination-controls">
+      <button type="button" class="secondary" id="prev-page">Previous</button>
+      <span id="page-indicator">Page 1</span>
+      <button type="button" class="secondary" id="next-page">Next</button>
+    </div>
+  </div>
+
+  <div class="export-panel">
+    <div>
+      <p class="subtle">Choose export fields</p>
+      <div class="checkbox-grid compact">
+        {% for field, label in exportable_fields %}
+        <label class="check">
+          <input type="checkbox" class="export-field" value="{{ field }}" {% if field in default_export_fields %}checked{% endif %} />
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    <button type="button" id="export-visible">Export visible CSV</button>
+  </div>
+</section>
+
+<script>
+  const table = document.getElementById("machines-table");
+  const allRows = Array.from(table.querySelectorAll("tbody tr"));
+  const state = { sortBy: "name", sortDir: "asc", page: 1, pageSize: 20 };
+
+  const filters = {
+    name: document.getElementById("filter-name"),
+    group: document.getElementById("filter-group"),
+    os: document.getElementById("filter-os"),
+    kernel: document.getElementById("filter-kernel"),
+    cpu: document.getElementById("filter-cpu"),
+    machineType: document.getElementById("filter-machine-type"),
+    vcpus: document.getElementById("filter-vcpus"),
+    ram: document.getElementById("filter-ram"),
+    ipv4: document.getElementById("filter-ipv4"),
+    product: document.getElementById("filter-product"),
+  };
+
+  function getSelectedIds() {
+    return allRows
+      .map((row) => row.querySelector(".row-check"))
+      .filter((checkbox) => checkbox && checkbox.checked)
+      .map((checkbox) => checkbox.value);
+  }
+
+  function rowMatches(row) {
+    const name = row.dataset.name.toLowerCase();
+    const groups = row.dataset.groups.toLowerCase();
+    const os = row.dataset.os_name.toLowerCase();
+    const kernel = row.dataset.kernel.toLowerCase();
+    const cpu = row.dataset.cpu_type.toLowerCase();
+    const machineType = row.dataset.machine_type.toLowerCase();
+    const ipv4 = row.dataset.ipv4.toLowerCase();
+    const product = row.dataset.product_name.toLowerCase();
+    const vcpus = Number(row.dataset.vcpus || 0);
+    const ram = Number(row.dataset.ram_gib || 0);
+
+    return (
+      (!filters.name.value || name.includes(filters.name.value.toLowerCase())) &&
+      (!filters.group.value || groups.includes(filters.group.value.toLowerCase())) &&
+      (!filters.os.value || os === filters.os.value.toLowerCase()) &&
+      (!filters.kernel.value || kernel.includes(filters.kernel.value.toLowerCase())) &&
+      (!filters.machineType.value || machineType === filters.machineType.value.toLowerCase()) &&
+      (!filters.cpu.value || cpu === filters.cpu.value.toLowerCase()) &&
+      (!filters.vcpus.value || vcpus >= Number(filters.vcpus.value)) &&
+      (!filters.ram.value || ram >= Number(filters.ram.value)) &&
+      (!filters.ipv4.value || ipv4.includes(filters.ipv4.value.toLowerCase())) &&
+      (!filters.product.value || product === filters.product.value.toLowerCase())
+    );
+  }
+
+  function compareRows(a, b) {
+    const key = state.sortBy;
+    const aValue = a.dataset[key] || "";
+    const bValue = b.dataset[key] || "";
+    const numericFields = new Set(["vcpus", "ram_gib"]);
+
+    let result;
+    if (numericFields.has(key)) {
+      result = Number(aValue) - Number(bValue);
+    } else {
+      result = aValue.localeCompare(bValue);
+    }
+    return state.sortDir === "asc" ? result : -result;
+  }
+
+  function applyTableState() {
+    const filtered = allRows.filter(rowMatches).sort(compareRows);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / state.pageSize));
+    if (state.page > totalPages) state.page = totalPages;
+
+    allRows.forEach((row) => {
+      row.style.display = "none";
+    });
+
+    const start = (state.page - 1) * state.pageSize;
+    const visibleRows = filtered.slice(start, start + state.pageSize);
+    visibleRows.forEach((row) => {
+      row.style.display = "";
+    });
+
+    document.getElementById("page-indicator").textContent = `Page ${state.page} / ${totalPages}`;
+    document.getElementById("table-status").textContent = `${filtered.length} result(s), ${getSelectedIds().length} selected`;
+  }
+
+  function selectVisibleRows(checked) {
+    allRows
+      .filter((row) => row.style.display !== "none")
+      .forEach((row) => {
+        const checkbox = row.querySelector(".row-check");
+        if (checkbox) checkbox.checked = checked;
+      });
+    applyTableState();
+  }
+
+  function submitBulkAction(action, includeGroups = false) {
+    const selectedIds = getSelectedIds();
+    if (!selectedIds.length) {
+      alert("Select at least one machine.");
+      return;
+    }
+
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = action;
+
+    selectedIds.forEach((id) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "machine_ids";
+      input.value = id;
+      form.appendChild(input);
+    });
+
+    if (includeGroups) {
+      const selectedGroups = Array.from(document.getElementById("bulk-group-select").selectedOptions).map((option) => option.value);
+      if (!selectedGroups.length) {
+        alert("Select at least one group.");
+        return;
+      }
+      selectedGroups.forEach((id) => {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "group_ids";
+        input.value = id;
+        form.appendChild(input);
+      });
+    }
+
+    document.body.appendChild(form);
+    form.submit();
+  }
+
+  function exportVisible() {
+    const visibleIds = allRows
+      .filter((row) => row.style.display !== "none")
+      .map((row) => row.dataset.id);
+    if (!visibleIds.length) return;
+    const fields = Array.from(document.querySelectorAll(".export-field:checked")).map((node) => node.value);
+    const params = new URLSearchParams();
+    fields.forEach((field) => params.append("fields", field));
+    visibleIds.forEach((id) => params.append("machine_ids", id));
+    window.location.href = `/export?${params.toString()}`;
+  }
+
+  function deleteMachine(machineId) {
+    if (!window.confirm("Delete this machine?")) return;
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = `/machines/${machineId}/delete`;
+    document.body.appendChild(form);
+    form.submit();
+  }
+
+  Object.values(filters).forEach((element) => {
+    element.addEventListener("input", () => {
+      state.page = 1;
+      applyTableState();
+    });
+    element.addEventListener("change", () => {
+      state.page = 1;
+      applyTableState();
+    });
+  });
+
+  document.querySelectorAll(".sortable").forEach((header) => {
+    header.addEventListener("click", () => {
+      const nextKey = header.dataset.sort;
+      state.sortDir = state.sortBy === nextKey && state.sortDir === "asc" ? "desc" : "asc";
+      state.sortBy = nextKey;
+      applyTableState();
+    });
+  });
+
+  document.getElementById("page-size").addEventListener("change", (event) => {
+    state.pageSize = Number(event.target.value);
+    state.page = 1;
+    applyTableState();
+  });
+  document.getElementById("prev-page").addEventListener("click", () => {
+    if (state.page > 1) state.page -= 1;
+    applyTableState();
+  });
+  document.getElementById("next-page").addEventListener("click", () => {
+    state.page += 1;
+    applyTableState();
+  });
+  document.getElementById("select-all-toggle").addEventListener("change", (event) => selectVisibleRows(event.target.checked));
+  document.getElementById("select-visible").addEventListener("click", () => selectVisibleRows(true));
+  document.getElementById("clear-selection").addEventListener("click", () => selectVisibleRows(false));
+  document.querySelectorAll("[data-menu-toggle]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const targetId = button.dataset.menuToggle;
+      const targetMenu = document.getElementById(targetId);
+      document.querySelectorAll(".actions-menu.open").forEach((menu) => {
+        if (menu !== targetMenu) menu.classList.remove("open");
+      });
+      targetMenu.classList.toggle("open");
+    });
+  });
+  document.addEventListener("click", () => {
+    document.querySelectorAll(".actions-menu.open").forEach((menu) => menu.classList.remove("open"));
+  });
+  document.getElementById("apply-groups").addEventListener("click", () => submitBulkAction("/machines/bulk-groups", true));
+  document.getElementById("delete-selected").addEventListener("click", () => {
+    if (!window.confirm("Delete selected machines?")) return;
+    submitBulkAction("/machines/bulk-delete");
+  });
+  document.getElementById("export-visible").addEventListener("click", exportVisible);
+  document.querySelectorAll(".row-check").forEach((checkbox) => checkbox.addEventListener("change", applyTableState));
+
+  applyTableState();
+</script>
+{% endblock %}

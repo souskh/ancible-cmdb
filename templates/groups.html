@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Host Groups | Inventory{% endblock %}
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Catalog</p>
+    <h1>Host Groups</h1>
+    <p class="lede">Create and review host groups used to classify machines.</p>
+  </div>
+</section>
+
+<section class="grid detail-grid">
+  <article class="panel">
+    <h2>Create group</h2>
+    <form method="post" action="/groups" class="stack">
+      <label>Name<input type="text" name="name" required placeholder="gpu, compute, prod..." /></label>
+      <label>Description<input type="text" name="description" /></label>
+      <button type="submit">Create group</button>
+    </form>
+  </article>
+
+  <article class="panel">
+    <h2>Existing groups</h2>
+    <table class="detail-table">
+      <tr><th>Name</th><th>Description</th></tr>
+      {% for group in groups %}
+      <tr><td>{{ group.name }}</td><td>{{ group.description }}</td></tr>
+      {% else %}
+      <tr><td colspan="2" class="empty">No groups yet.</td></tr>
+      {% endfor %}
+    </table>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ machine.name }} | Inventory{% endblock %}
+{% block content %}
+      <div class="detail-top">
+        <div>
+          <p class="eyebrow">Machine details</p>
+          <h1>{{ machine.name }}</h1>
+          <p class="lede">{{ machine.fqdn or machine.hostname or machine.product_name }}</p>
+        </div>
+        <a class="secondary" href="/machines">Back to list</a>
+      </div>
+
+      <section class="grid detail-grid">
+        <article class="panel">
+          <h2>Summary</h2>
+          <table class="detail-table">
+            <tr><th>OS</th><td>{{ machine.os_name }}</td></tr>
+            <tr><th>Kernel</th><td>{{ machine.kernel }}</td></tr>
+            <tr><th>CPU</th><td>{{ machine.cpu_type }}</td></tr>
+            <tr><th>vCPUs</th><td>{{ machine.vcpus }}</td></tr>
+            <tr><th>RAM</th><td>{{ machine.ram_gib }} GiB</td></tr>
+            <tr><th>Interfaces</th><td>{{ machine.nr_of_ifaces }}</td></tr>
+            <tr><th>Product</th><td>{{ machine.product_name }}</td></tr>
+            <tr><th>Vendor</th><td>{{ machine.vendor }}</td></tr>
+            <tr><th>Architecture</th><td>{{ machine.architecture }}</td></tr>
+            <tr><th>Hostname</th><td>{{ machine.hostname }}</td></tr>
+            <tr><th>FQDN</th><td>{{ machine.fqdn }}</td></tr>
+            <tr><th>Domain</th><td>{{ machine.domain }}</td></tr>
+            <tr><th>IPv4</th><td>{{ machine.ipv4 }}</td></tr>
+            <tr><th>IPv6</th><td>{{ machine.ipv6 }}</td></tr>
+            <tr><th>Reachability</th><td>{{ machine.reachability }}</td></tr>
+            <tr><th>Uptime</th><td>{{ machine.uptime_text or 'Unknown' }}</td></tr>
+            <tr><th>Vulnerability status</th><td>{{ machine.vulnerability_status }}</td></tr>
+          </table>
+        </article>
+
+        <article class="panel">
+          <h2>Host groups</h2>
+          <form method="post" action="/machines/{{ machine.id }}/groups" class="stack">
+            <label>Assign groups
+              <select name="group_ids" multiple size="10">
+                {% for group in groups %}
+                <option value="{{ group.id }}" {% if group in machine.groups %}selected{% endif %}>
+                  {{ group.name }}
+                </option>
+                {% endfor %}
+              </select>
+            </label>
+            <button type="submit">Save groups</button>
+          </form>
+
+          <div class="pill-wrap">
+            {% for group in machine.groups %}
+            <span class="pill">{{ group.name }}</span>
+            {% else %}
+            <span class="muted">No groups assigned</span>
+            {% endfor %}
+          </div>
+        </article>
+      </section>
+
+      {% if machine.notes %}
+      <section class="panel">
+        <h2>Notes</h2>
+        <p>{{ machine.notes }}</p>
+      </section>
+      {% endif %}
+
+      {% for section_name, section_data in details.items() %}
+      <section class="panel">
+        <h2>{{ section_name }}</h2>
+        {% if section_data is mapping %}
+        <table class="detail-table">
+          {% for key, value in section_data.items() %}
+          <tr>
+            <th>{{ key }}</th>
+            <td>
+              {% if value is mapping %}
+              <pre>{{ value | tojson(indent=2) }}</pre>
+              {% elif value is sequence and value is not string %}
+              <pre>{{ value | tojson(indent=2) }}</pre>
+              {% else %}
+              {{ value }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% else %}
+        <pre>{{ section_data | tojson(indent=2) }}</pre>
+        {% endif %}
+      </section>
+      {% endfor %}
+{% endblock %}
