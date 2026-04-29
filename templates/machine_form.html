@@ -32,6 +32,29 @@
     </div>
   </form>
 </section>
+
+<section class="panel narrow-panel">
+  <h2>Import packages</h2>
+  <form method="post" action="/imports/packages/upload" class="stack" enctype="multipart/form-data">
+    <label>Upload local package file
+      <input type="file" name="package_file" accept=".json" required />
+    </label>
+    <p class="subtle">Use a package-only Ansible JSON file such as <code>packages.json</code>. It will update installed packages on existing hosts without overwriting machine metadata.</p>
+    <div class="actions">
+      <button type="submit">Upload packages</button>
+    </div>
+  </form>
+  <hr />
+  <form method="post" action="/imports/packages" class="stack">
+    <label>Package source path
+      <input type="text" name="source_path" value="/app/packages.json" placeholder="/app/packages.json" required />
+    </label>
+    <p class="subtle">Import package facts after the machine inventory has already been imported.</p>
+    <div class="actions">
+      <button type="submit">Import packages</button>
+    </div>
+  </form>
+</section>
 {% endif %}
 
 <section class="panel narrow-panel">

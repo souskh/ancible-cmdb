@@ -68,6 +68,34 @@ def parse_packages(facts: dict) -> tuple[list[InstalledPackageCreate], bool]:
     return packages, True
 
 
+def detect_json_source_kind(data: dict) -> str:
+    if not isinstance(data, dict) or not data:
+        return "unknown"
+
+    host_like_entries = [value for value in data.values() if isinstance(value, dict)]
+    if not host_like_entries:
+        return "unknown"
+
+    package_only_hosts = 0
+    inventory_hosts = 0
+    inspected = 0
+    for entry in host_like_entries[:20]:
+        inspected += 1
+        facts = entry.get("ansible_facts", {}) if isinstance(entry.get("ansible_facts", {}), dict) else {}
+        fact_keys = set(facts.keys())
+        package_keys = {"packages", "discovered_interpreter_python"}
+        if "packages" in fact_keys and fact_keys.issubset(package_keys):
+            package_only_hosts += 1
+        elif facts or "hostvars" in entry:
+            inventory_hosts += 1
+
+    if inspected and package_only_hosts == inspected:
+        return "packages"
+    if inventory_hosts or package_only_hosts:
+        return "inventory"
+    return "unknown"
+
+
 def text_of(node) -> str:
     if node is None:
         return ""
@@ -153,6 +181,8 @@ def parse_detail_sections(host_div) -> dict:
 
 def parse_inventory_json(path: Path) -> list[MachineCreate]:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if detect_json_source_kind(data) == "packages":
+        raise ValueError("This JSON file only contains package facts. Use the package import flow instead.")
     machines = []
 
     for host_name, host_data in data.items():
@@ -299,3 +329,21 @@ def parse_overview_html(path: Path) -> list[MachineCreate]:
 
 def load_machines_from_source(path: Path) -> list[MachineCreate]:
     return parse_inventory_json(path) if path.suffix.lower() == ".json" else parse_overview_html(path)
+
+
+def parse_package_inventory_json(path: Path) -> dict[str, list[InstalledPackageCreate]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if detect_json_source_kind(data) == "unknown":
+        raise ValueError("Unsupported JSON structure for package import.")
+
+    package_inventory: dict[str, list[InstalledPackageCreate]] = {}
+    for host_name, host_data in data.items():
+        if not isinstance(host_data, dict):
+            continue
+        facts = host_data.get("ansible_facts", {})
+        if not isinstance(facts, dict):
+            continue
+        packages, packages_provided = parse_packages(facts)
+        if packages_provided:
+            package_inventory[host_data.get("name", host_name)] = packages
+    return package_inventory

@@ -17,6 +17,9 @@
 
 <section class="grid package-grid">
   <article class="panel">
+    {% if skipped %}
+    <p class="subtle">Package import completed, but {{ skipped }} host(s) from the package file were not found in the machine inventory.</p>
+    {% endif %}
     <div class="chart-head">
       <div>
         <h2>Find packages</h2>
@@ -75,13 +78,20 @@
         <tbody>
           {% for row in summaries %}
           <tr>
-            <td><strong>{{ row.name }}</strong></td>
+            <td>
+              <a
+                class="machine-link"
+                href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ row.name | urlencode }}"
+              >
+                {{ row.name }}
+              </a>
+            </td>
             <td>{{ row.host_count }}</td>
             <td>{{ row.install_count }}</td>
             <td class="actions-cell">
               <a
                 class="secondary"
-                href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ row.name | urlencode }}"
+                href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ row.name | urlencode }}#package-hosts"
               >
                 View hosts
               </a>
@@ -111,7 +121,7 @@
       {% if selected_package %}
       <a
         class="secondary"
-        href="/packages/export?package_name={{ selected_package | urlencode }}&machine_q={{ search_filters.machine_q | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}"
+        href="/packages/export?package_name={{ selected_package | urlencode }}&machine_q={{ search_filters.machine_q | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&selected_version={{ search_filters.selected_version | urlencode }}&selected_release={{ search_filters.selected_release | urlencode }}&selected_arch={{ search_filters.selected_arch | urlencode }}&selected_source={{ search_filters.selected_source | urlencode }}&selected_pkg_manager={{ search_filters.selected_pkg_manager | urlencode }}"
       >
         Export CSV
       </a>
@@ -119,12 +129,28 @@
     </div>
 
     {% if selected_package %}
+    <div class="split compact-stack">
+      <article class="soft-card">
+        <span class="subtle">Distinct hosts</span>
+        <strong>{{ selected_host_count }}</strong>
+      </article>
+      <article class="soft-card">
+        <span class="subtle">Install rows</span>
+        <strong>{{ package_hosts | length }}</strong>
+      </article>
+    </div>
+
     <form method="get" action="/packages" class="stack compact-stack">
       <input type="hidden" name="q" value="{{ search_filters.q }}" />
       <input type="hidden" name="package_manager" value="{{ search_filters.package_manager }}" />
       <input type="hidden" name="os_name" value="{{ search_filters.os_name }}" />
       <input type="hidden" name="machine_type" value="{{ search_filters.machine_type }}" />
       <input type="hidden" name="package_name" value="{{ selected_package }}" />
+      <input type="hidden" name="selected_version" value="{{ search_filters.selected_version }}" />
+      <input type="hidden" name="selected_release" value="{{ search_filters.selected_release }}" />
+      <input type="hidden" name="selected_arch" value="{{ search_filters.selected_arch }}" />
+      <input type="hidden" name="selected_source" value="{{ search_filters.selected_source }}" />
+      <input type="hidden" name="selected_pkg_manager" value="{{ search_filters.selected_pkg_manager }}" />
       <label>Filter hosts inside this package
         <input type="text" name="machine_q" value="{{ search_filters.machine_q }}" placeholder="Search by host, FQDN, or IPv4" />
       </label>
@@ -139,7 +165,74 @@
       </div>
     </form>
 
+    {% if search_filters.selected_version or search_filters.selected_release or search_filters.selected_arch or search_filters.selected_source or search_filters.selected_pkg_manager %}
+    <div class="actions compact-stack">
+      <span class="pill">
+        Variant:
+        {{ search_filters.selected_version or '-' }}
+        / {{ search_filters.selected_release or '-' }}
+        / {{ search_filters.selected_arch or '-' }}
+        / {{ search_filters.selected_source or '-' }}
+        / {{ search_filters.selected_pkg_manager or '-' }}
+      </span>
+      <a
+        class="secondary"
+        href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ selected_package | urlencode }}#package-hosts"
+      >
+        Clear variant filter
+      </a>
+    </div>
+    {% endif %}
+
     <div class="table-wrap compact-stack">
+      <table>
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>Release</th>
+            <th>Arch</th>
+            <th>Source</th>
+            <th>Manager</th>
+            <th>Hosts</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set ns = namespace(seen=[]) %}
+          {% for package_row in package_hosts %}
+          {% set signature = package_row.version ~ '|' ~ package_row.release ~ '|' ~ package_row.arch ~ '|' ~ package_row.source ~ '|' ~ package_row.package_manager %}
+          {% if signature not in ns.seen %}
+          {% set _ = ns.seen.append(signature) %}
+          <tr>
+            <td>{{ package_row.version or '-' }}</td>
+            <td>{{ package_row.release or '-' }}</td>
+            <td>{{ package_row.arch or '-' }}</td>
+            <td>{{ package_row.source or '-' }}</td>
+            <td>{{ package_row.package_manager or '-' }}</td>
+            <td>
+              <a
+                class="machine-link"
+                href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ selected_package | urlencode }}&selected_version={{ package_row.version | urlencode }}&selected_release={{ package_row.release | urlencode }}&selected_arch={{ package_row.arch | urlencode }}&selected_source={{ package_row.source | urlencode }}&selected_pkg_manager={{ package_row.package_manager | urlencode }}#package-hosts"
+              >
+                {{ package_hosts
+                  | selectattr('version', 'equalto', package_row.version)
+                  | selectattr('release', 'equalto', package_row.release)
+                  | selectattr('arch', 'equalto', package_row.arch)
+                  | selectattr('source', 'equalto', package_row.source)
+                  | selectattr('package_manager', 'equalto', package_row.package_manager)
+                  | map(attribute='machine_id')
+                  | unique
+                  | list
+                  | length }}
+              </a>
+            </td>
+          </tr>
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-wrap compact-stack" id="package-hosts">
       <table>
         <thead>
           <tr>

@@ -4,7 +4,7 @@ from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import HostGroup, InstalledPackage, Machine
-from app.schemas import HostGroupCreate, MachineCreate, MachineFilters
+from app.schemas import HostGroupCreate, InstalledPackageCreate, MachineCreate, MachineFilters
 
 
 SORT_FIELDS = {
@@ -129,6 +129,10 @@ def _resolve_groups(db: Session, group_ids: list[int]) -> list[HostGroup]:
 
 def _build_packages(payload: MachineCreate) -> list[InstalledPackage]:
     return [InstalledPackage(**package.model_dump()) for package in payload.packages]
+
+
+def _build_packages_from_list(packages: list[InstalledPackageCreate]) -> list[InstalledPackage]:
+    return [InstalledPackage(**package.model_dump()) for package in packages]
 
 
 def create_machine(db: Session, payload: MachineCreate) -> Machine:
@@ -298,6 +302,11 @@ def list_package_hosts(
     machine_q: str = "",
     os_name: str = "",
     machine_type: str = "",
+    version: str = "",
+    release: str = "",
+    arch: str = "",
+    source: str = "",
+    package_manager: str = "",
 ):
     query = (
         select(InstalledPackage)
@@ -321,6 +330,16 @@ def list_package_hosts(
         query = query.where(Machine.os_name.ilike(f"%{os_name.strip()}%"))
     if machine_type:
         query = query.where(Machine.machine_type == machine_type)
+    if version:
+        query = query.where(InstalledPackage.version == version)
+    if release:
+        query = query.where(InstalledPackage.release == release)
+    if arch:
+        query = query.where(InstalledPackage.arch == arch)
+    if source:
+        query = query.where(InstalledPackage.source == source)
+    if package_manager:
+        query = query.where(InstalledPackage.package_manager == package_manager)
 
     return db.scalars(query).all()
 
@@ -352,3 +371,21 @@ def package_inventory_stats(db: Session) -> dict[str, int]:
         "distinct_packages": distinct_packages,
         "covered_hosts": covered_hosts,
     }
+
+
+
+
+def upsert_machine_packages(db: Session, package_inventory: dict[str, list[InstalledPackageCreate]]) -> tuple[int, int]:
+    updated = 0
+    skipped = 0
+
+    for machine_name, packages in package_inventory.items():
+        machine = db.scalar(select(Machine).where(Machine.name == machine_name))
+        if machine is None:
+            skipped += 1
+            continue
+        machine.packages = _build_packages_from_list(packages)
+        updated += 1
+
+    db.commit()
+    return updated, skipped

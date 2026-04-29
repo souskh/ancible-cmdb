@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_db
-from app.importers import load_machines_from_source
+from app.importers import load_machines_from_source, parse_package_inventory_json
 from app.models import HostGroup, Machine
 from app.schemas import HostGroupCreate, MachineCreate, MachineFilters, MachineRead
 from app.services import (
@@ -33,6 +33,7 @@ from app.services import (
     list_package_hosts,
     list_package_summaries,
     package_inventory_stats,
+    upsert_machine_packages,
     upsert_machines,
     update_group,
     update_machine,
@@ -318,6 +319,12 @@ def packages_page(
     package_name: str = "",
     machine_q: str = "",
     machine_type: str = "",
+    selected_version: str = "",
+    selected_release: str = "",
+    selected_arch: str = "",
+    selected_source: str = "",
+    selected_pkg_manager: str = "",
+    skipped: int = 0,
     db: Session = Depends(get_db),
 ):
     summaries = list_package_summaries(
@@ -335,6 +342,11 @@ def packages_page(
         machine_q=machine_q,
         os_name=os_name,
         machine_type=machine_type,
+        version=selected_version,
+        release=selected_release,
+        arch=selected_arch,
+        source=selected_source,
+        package_manager=selected_pkg_manager,
     ) if selected_package else []
     selected_host_count = len({package_row.machine_id for package_row in package_hosts}) if selected_package else 0
     package_stats = package_inventory_stats(db)
@@ -356,7 +368,13 @@ def packages_page(
                 "os_name": os_name,
                 "machine_q": machine_q,
                 "machine_type": machine_type,
+                "selected_version": selected_version,
+                "selected_release": selected_release,
+                "selected_arch": selected_arch,
+                "selected_source": selected_source,
+                "selected_pkg_manager": selected_pkg_manager,
             },
+            "skipped": skipped,
         },
     )
 
@@ -583,12 +601,41 @@ def import_inventory_action(
     if not source.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Source file not found: {source}")
 
-    machines = load_machines_from_source(source)
+    try:
+        machines = load_machines_from_source(source)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if not machines:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No machines found in source file.")
 
     upsert_machines(db, machines)
     return RedirectResponse(url="/machines", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/imports/packages")
+def import_packages_action(
+    source_path: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    source = Path(source_path).expanduser().resolve()
+    if not source.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Source file not found: {source}")
+
+    try:
+        package_inventory = parse_package_inventory_json(source)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if not package_inventory:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No package rows found in source file.")
+
+    updated, skipped = upsert_machine_packages(db, package_inventory)
+    if updated == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No matching machines found. Import machine inventory first, then import packages.",
+        )
+    redirect_url = "/packages" if skipped == 0 else f"/packages?skipped={skipped}"
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.post("/imports/inventory/upload")
@@ -609,7 +656,10 @@ def import_inventory_upload_action(
         temp_path = Path(temp_file.name)
 
     try:
-        machines = load_machines_from_source(temp_path)
+        try:
+            machines = load_machines_from_source(temp_path)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         if not machines:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No machines found in uploaded file.")
         upsert_machines(db, machines)
@@ -617,6 +667,40 @@ def import_inventory_upload_action(
         temp_path.unlink(missing_ok=True)
 
     return RedirectResponse(url="/machines", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/imports/packages/upload")
+def import_packages_upload_action(
+    package_file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    filename = package_file.filename or ""
+    suffix = Path(filename).suffix.lower()
+    if suffix != ".json":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported file type. Use .json.")
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix, dir="/tmp") as temp_file:
+        shutil.copyfileobj(package_file.file, temp_file)
+        temp_path = Path(temp_file.name)
+
+    try:
+        try:
+            package_inventory = parse_package_inventory_json(temp_path)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        if not package_inventory:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No package rows found in uploaded file.")
+        updated, skipped = upsert_machine_packages(db, package_inventory)
+        if updated == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No matching machines found. Import machine inventory first, then import packages.",
+            )
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    redirect_url = "/packages" if skipped == 0 else f"/packages?skipped={skipped}"
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.post("/machines/{machine_id}/groups")
@@ -702,6 +786,11 @@ def export_package_hosts(
     machine_q: str = "",
     os_name: str = "",
     machine_type: str = "",
+    selected_version: str = "",
+    selected_release: str = "",
+    selected_arch: str = "",
+    selected_source: str = "",
+    selected_pkg_manager: str = "",
     fields: list[str] = Query(
         default=[
             "package_name",
@@ -749,6 +838,11 @@ def export_package_hosts(
         machine_q=machine_q,
         os_name=os_name,
         machine_type=machine_type,
+        version=selected_version,
+        release=selected_release,
+        arch=selected_arch,
+        source=selected_source,
+        package_manager=selected_pkg_manager,
     )
 
     output = io.StringIO()
