@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Packages | Inventory{% endblock %}
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Software inventory</p>
+    <h1>Packages</h1>
+    <p class="lede">Search installed packages across Ubuntu and Red Hat hosts, see how many machines carry them, then export the host list when needed.</p>
+  </div>
+  <div class="stats">
+    <article class="stat-card"><span>Distinct packages</span><strong>{{ package_stats.distinct_packages }}</strong></article>
+    <article class="stat-card"><span>Hosts covered</span><strong>{{ package_stats.covered_hosts }}</strong></article>
+    <article class="stat-card"><span>Total package rows</span><strong>{{ package_stats.total_rows }}</strong></article>
+    <article class="stat-card"><span>Selected package hosts</span><strong>{{ selected_host_count if selected_package else 0 }}</strong></article>
+  </div>
+</section>
+
+<section class="grid package-grid">
+  <article class="panel">
+    <div class="chart-head">
+      <div>
+        <h2>Find packages</h2>
+        <p class="subtle">Filter by package name, OS, or package manager.</p>
+      </div>
+    </div>
+    <form method="get" action="/packages" class="stack">
+      <div class="split">
+        <label>Package name
+          <input type="text" name="q" value="{{ search_filters.q }}" placeholder="openssl, sudo, podman..." />
+        </label>
+        <label>Package manager
+          <select name="package_manager">
+            <option value="">All</option>
+            {% for option in package_filter_options.package_managers %}
+            <option value="{{ option }}" {% if search_filters.package_manager == option %}selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="split">
+        <label>Operating system
+          <select name="os_name">
+            <option value="">All</option>
+            {% for option in package_filter_options.os_names %}
+            <option value="{{ option }}" {% if search_filters.os_name == option %}selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Host type
+          <select name="machine_type">
+            <option value="">All</option>
+            <option value="Virtual" {% if search_filters.machine_type == 'Virtual' %}selected{% endif %}>Virtual</option>
+            <option value="Physical" {% if search_filters.machine_type == 'Physical' %}selected{% endif %}>Physical</option>
+            <option value="Unknown" {% if search_filters.machine_type == 'Unknown' %}selected{% endif %}>Unknown</option>
+          </select>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit">Search packages</button>
+        <a class="secondary" href="/packages">Reset</a>
+      </div>
+    </form>
+
+    {% if summaries %}
+    <div class="table-wrap compact-stack">
+      <table>
+        <thead>
+          <tr>
+            <th>Package</th>
+            <th>Hosts</th>
+            <th>Install rows</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in summaries %}
+          <tr>
+            <td><strong>{{ row.name }}</strong></td>
+            <td>{{ row.host_count }}</td>
+            <td>{{ row.install_count }}</td>
+            <td class="actions-cell">
+              <a
+                class="secondary"
+                href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ row.name | urlencode }}"
+              >
+                View hosts
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted compact-stack">No package data found yet. Import a JSON source that contains <code>ansible_facts.packages</code>.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="chart-head">
+      <div>
+        <h2>{% if selected_package %}{{ selected_package }}{% else %}Package detail{% endif %}</h2>
+        <p class="subtle">
+          {% if selected_package %}
+          Installed on {{ selected_host_count }} distinct host(s) after filters.
+          {% else %}
+          Select a package from the left table to identify the matching hosts.
+          {% endif %}
+        </p>
+      </div>
+      {% if selected_package %}
+      <a
+        class="secondary"
+        href="/packages/export?package_name={{ selected_package | urlencode }}&machine_q={{ search_filters.machine_q | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}"
+      >
+        Export CSV
+      </a>
+      {% endif %}
+    </div>
+
+    {% if selected_package %}
+    <form method="get" action="/packages" class="stack compact-stack">
+      <input type="hidden" name="q" value="{{ search_filters.q }}" />
+      <input type="hidden" name="package_manager" value="{{ search_filters.package_manager }}" />
+      <input type="hidden" name="os_name" value="{{ search_filters.os_name }}" />
+      <input type="hidden" name="machine_type" value="{{ search_filters.machine_type }}" />
+      <input type="hidden" name="package_name" value="{{ selected_package }}" />
+      <label>Filter hosts inside this package
+        <input type="text" name="machine_q" value="{{ search_filters.machine_q }}" placeholder="Search by host, FQDN, or IPv4" />
+      </label>
+      <div class="actions">
+        <button type="submit">Apply host filter</button>
+        <a
+          class="secondary"
+          href="/packages?q={{ search_filters.q | urlencode }}&package_manager={{ search_filters.package_manager | urlencode }}&os_name={{ search_filters.os_name | urlencode }}&machine_type={{ search_filters.machine_type | urlencode }}&package_name={{ selected_package | urlencode }}"
+        >
+          Clear host filter
+        </a>
+      </div>
+    </form>
+
+    <div class="table-wrap compact-stack">
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>OS</th>
+            <th>Type</th>
+            <th>Version</th>
+            <th>Release</th>
+            <th>Arch</th>
+            <th>IPv4</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for package_row in package_hosts %}
+          <tr>
+            <td>
+              <a class="machine-link" href="/machines/{{ package_row.machine.id }}">{{ package_row.machine.name }}</a>
+              <div class="subtle">{{ package_row.machine.fqdn or package_row.machine.hostname }}</div>
+            </td>
+            <td>{{ package_row.machine.os_name }}</td>
+            <td>{{ package_row.machine.machine_type }}</td>
+            <td>{{ package_row.version or '-' }}</td>
+            <td>{{ package_row.release or '-' }}</td>
+            <td>{{ package_row.arch or '-' }}</td>
+            <td>{{ package_row.machine.ipv4 or '-' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="empty">No host matches this package with the current filters.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Choose a package from the list to see how many hosts have it, identify them, and export the result.</p>
+    {% endif %}
+  </article>
+</section>
+{% endblock %}

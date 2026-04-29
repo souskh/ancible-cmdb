@@ -148,6 +148,10 @@ h2 {
   grid-template-columns: 1.05fr 1fr 1fr;
 }
 
+.package-grid {
+  grid-template-columns: 1.05fr 1fr;
+}
+
 .compact-hero {
   margin-top: 6px;
 }
@@ -167,6 +171,10 @@ h2 {
 
 .narrow-panel {
   max-width: 980px;
+}
+
+.compact-stack {
+  margin-top: 10px;
 }
 
 .stat-card {

@@ -16,7 +16,7 @@
     <label>Upload local file
       <input type="file" name="inventory_file" accept=".json,.html,.txt" required />
     </label>
-    <p class="subtle">Upload a local ansible-cmdb JSON file or an overview HTML export directly from your machine.</p>
+    <p class="subtle">Upload a local ansible-cmdb JSON file, including package facts when available, or an overview HTML export directly from your machine.</p>
     <div class="actions">
       <button type="submit">Upload and import</button>
     </div>
@@ -26,7 +26,7 @@
     <label>Source file path
       <input type="text" name="source_path" value="{{ default_import_path }}" placeholder="/app/invent.json or /app/overview.html.txt" required />
     </label>
-    <p class="subtle">Supported sources: ansible-cmdb JSON and overview HTML exports mounted inside the container.</p>
+    <p class="subtle">Supported sources: ansible-cmdb JSON with optional package facts and overview HTML exports mounted inside the container.</p>
     <div class="actions">
       <button type="submit">Import inventory</button>
     </div>
@@ -108,4 +108,47 @@
     </div>
   </form>
 </section>
+
+{% if group_management_enabled %}
+<section class="panel narrow-panel">
+  <h2>Manage host groups</h2>
+  <div class="grid detail-grid">
+    <article>
+      <form method="post" action="/groups" class="stack">
+        <label>Name<input type="text" name="name" required placeholder="gpu, compute, prod..." /></label>
+        <label>Description<input type="text" name="description" /></label>
+        <button type="submit">Create group</button>
+      </form>
+    </article>
+    <article>
+      <table class="detail-table">
+        <tr><th>Name</th><th>Description</th><th>Actions</th></tr>
+        {% for group in groups %}
+        <tr>
+          <td>{{ group.name }}</td>
+          <td>{{ group.description }}</td>
+          <td>
+            <details>
+              <summary>Edit</summary>
+              <form method="post" action="/groups/{{ group.id }}/edit" class="stack compact-stack">
+                <input type="hidden" name="next_url" value="{{ request.url.path }}" />
+                <label>Name<input type="text" name="name" value="{{ group.name }}" required /></label>
+                <label>Description<input type="text" name="description" value="{{ group.description }}" /></label>
+                <button type="submit">Save</button>
+              </form>
+              <form method="post" action="/groups/{{ group.id }}/delete" class="stack compact-stack" onsubmit="return confirm('Delete this host group?');">
+                <input type="hidden" name="next_url" value="{{ request.url.path }}" />
+                <button type="submit" class="danger">Delete</button>
+              </form>
+            </details>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="empty">No groups yet.</td></tr>
+        {% endfor %}
+      </table>
+    </article>
+  </div>
+</section>
+{% endif %}
 {% endblock %}

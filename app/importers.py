@@ -3,7 +3,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-from app.schemas import MachineCreate
+from app.schemas import InstalledPackageCreate, MachineCreate
 
 
 def infer_machine_type(virtualization_role: str = "", virtualization_type: str = "", product_name: str = "") -> str:
@@ -27,6 +27,45 @@ def format_uptime(seconds: int) -> str:
     if minutes or not parts:
         parts.append(f"{minutes}m")
     return " ".join(parts)
+
+
+def parse_packages(facts: dict) -> tuple[list[InstalledPackageCreate], bool]:
+    if "packages" not in facts:
+        return [], False
+
+    raw_packages = facts.get("packages") or {}
+    package_manager = facts.get("ansible_pkg_mgr", "") or ""
+    packages: list[InstalledPackageCreate] = []
+    seen: set[tuple[str, str, str, str, str]] = set()
+
+    for package_name, entries in raw_packages.items():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            version = str(entry.get("version", "") or "")
+            release = str(entry.get("release", "") or "")
+            arch = str(entry.get("arch", "") or "")
+            source = str(entry.get("source", "") or "")
+            manager = str(entry.get("pkg_mgr", "") or package_manager)
+            fingerprint = (package_name, version, release, arch, manager)
+            if fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            packages.append(
+                InstalledPackageCreate(
+                    name=package_name,
+                    version=version,
+                    release=release,
+                    arch=arch,
+                    source=source,
+                    package_manager=manager,
+                )
+            )
+
+    packages.sort(key=lambda package: (package.name.lower(), package.version, package.release, package.arch))
+    return packages, True
 
 
 def text_of(node) -> str:
@@ -118,6 +157,7 @@ def parse_inventory_json(path: Path) -> list[MachineCreate]:
 
     for host_name, host_data in data.items():
         facts = host_data.get("ansible_facts", {})
+        packages, packages_provided = parse_packages(facts)
         default_ipv4 = facts.get("ansible_default_ipv4", {}) or {}
         ipv4_list = facts.get("ansible_all_ipv4_addresses", []) or []
         ipv6_list = facts.get("ansible_all_ipv6_addresses", []) or []
@@ -184,6 +224,8 @@ def parse_inventory_json(path: Path) -> list[MachineCreate]:
                 uptime_text=format_uptime(uptime_seconds) if uptime_seconds else "",
                 vulnerability_status="Unknown",
                 details_json=details,
+                packages=packages,
+                packages_provided=packages_provided,
             )
         )
 

@@ -23,12 +23,18 @@ from app.services import (
     create_group,
     create_machine,
     delete_bulk_machines,
+    delete_group,
     delete_machine,
     get_machine,
     list_filter_options,
     list_groups,
     list_machines,
+    list_package_filter_options,
+    list_package_hosts,
+    list_package_summaries,
+    package_inventory_stats,
     upsert_machines,
+    update_group,
     update_machine,
 )
 
@@ -175,6 +181,26 @@ def export_value(machine: Machine, field: str) -> str:
     return str(getattr(machine, field, ""))
 
 
+def package_export_value(package_row, field: str) -> str:
+    machine = package_row.machine
+    values = {
+        "package_name": package_row.name,
+        "version": package_row.version,
+        "release": package_row.release,
+        "arch": package_row.arch,
+        "source": package_row.source,
+        "package_manager": package_row.package_manager,
+        "machine_name": machine.name,
+        "hostname": machine.hostname,
+        "fqdn": machine.fqdn,
+        "os_name": machine.os_name,
+        "machine_type": machine.machine_type,
+        "ipv4": machine.ipv4,
+        "groups": ", ".join(group.name for group in machine.groups),
+    }
+    return str(values.get(field, ""))
+
+
 @app.get("/", include_in_schema=False)
 def root():
     return RedirectResponse(url="/machines", status_code=status.HTTP_303_SEE_OTHER)
@@ -278,6 +304,59 @@ def new_machine_page(request: Request, db: Session = Depends(get_db)):
             "page_title": "Add Host",
             "page_intro": "Create a new node with its technical metadata and optional host groups.",
             "submit_label": "Create host",
+            "group_management_enabled": True,
+        },
+    )
+
+
+@app.get("/packages", response_class=HTMLResponse)
+def packages_page(
+    request: Request,
+    q: str = "",
+    package_manager: str = "",
+    os_name: str = "",
+    package_name: str = "",
+    machine_q: str = "",
+    machine_type: str = "",
+    db: Session = Depends(get_db),
+):
+    summaries = list_package_summaries(
+        db,
+        search=q,
+        package_manager=package_manager,
+        os_name=os_name,
+        machine_type=machine_type,
+        limit=300,
+    )
+    selected_package = package_name.strip()
+    package_hosts = list_package_hosts(
+        db,
+        selected_package,
+        machine_q=machine_q,
+        os_name=os_name,
+        machine_type=machine_type,
+    ) if selected_package else []
+    selected_host_count = len({package_row.machine_id for package_row in package_hosts}) if selected_package else 0
+    package_stats = package_inventory_stats(db)
+    package_filter_options = list_package_filter_options(db)
+
+    return templates.TemplateResponse(
+        "packages.html",
+        {
+            "request": request,
+            "summaries": summaries,
+            "selected_package": selected_package,
+            "package_hosts": package_hosts,
+            "selected_host_count": selected_host_count,
+            "package_stats": package_stats,
+            "package_filter_options": package_filter_options,
+            "search_filters": {
+                "q": q,
+                "package_manager": package_manager,
+                "os_name": os_name,
+                "machine_q": machine_q,
+                "machine_type": machine_type,
+            },
         },
     )
 
@@ -299,6 +378,7 @@ def edit_machine_page(request: Request, machine_id: int, db: Session = Depends(g
             "page_title": f"Edit {machine.name}",
             "page_intro": "Update machine metadata and host groups.",
             "submit_label": "Save changes",
+            "group_management_enabled": True,
         },
     )
 
@@ -311,6 +391,7 @@ def groups_page(request: Request, db: Session = Depends(get_db)):
         {
             "request": request,
             "groups": groups,
+            "group_management_enabled": True,
         },
     )
 
@@ -569,6 +650,43 @@ def create_group_action(
     return RedirectResponse(url="/groups", status_code=status.HTTP_303_SEE_OTHER)
 
 
+@app.post("/groups/{group_id}/edit")
+def edit_group_action(
+    group_id: int,
+    name: str = Form(...),
+    description: str = Form(""),
+    next_url: str = Form("/groups"),
+    db: Session = Depends(get_db),
+):
+    payload = HostGroupCreate(name=name, description=description)
+    try:
+        group = update_group(db, group_id, payload)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Group '{payload.name}' already exists.",
+        ) from exc
+
+    if group is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found.")
+
+    return RedirectResponse(url=next_url, status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.post("/groups/{group_id}/delete")
+def delete_group_action(
+    group_id: int,
+    next_url: str = Form("/groups"),
+    db: Session = Depends(get_db),
+):
+    deleted = delete_group(db, group_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found.")
+
+    return RedirectResponse(url=next_url, status_code=status.HTTP_303_SEE_OTHER)
+
+
 @app.post("/machines/{machine_id}/delete")
 def delete_machine_action(machine_id: int, db: Session = Depends(get_db)):
     deleted = delete_machine(db, machine_id)
@@ -576,6 +694,76 @@ def delete_machine_action(machine_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Machine not found.")
 
     return RedirectResponse(url="/machines", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@app.get("/packages/export")
+def export_package_hosts(
+    package_name: str,
+    machine_q: str = "",
+    os_name: str = "",
+    machine_type: str = "",
+    fields: list[str] = Query(
+        default=[
+            "package_name",
+            "version",
+            "release",
+            "package_manager",
+            "machine_name",
+            "os_name",
+            "ipv4",
+        ]
+    ),
+    db: Session = Depends(get_db),
+):
+    if not package_name.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Package name is required.")
+
+    allowed_fields = {
+        "package_name",
+        "version",
+        "release",
+        "arch",
+        "source",
+        "package_manager",
+        "machine_name",
+        "hostname",
+        "fqdn",
+        "os_name",
+        "machine_type",
+        "ipv4",
+        "groups",
+    }
+    selected_fields = [field for field in fields if field in allowed_fields] or [
+        "package_name",
+        "version",
+        "release",
+        "package_manager",
+        "machine_name",
+        "os_name",
+        "ipv4",
+    ]
+
+    package_rows = list_package_hosts(
+        db,
+        package_name.strip(),
+        machine_q=machine_q,
+        os_name=os_name,
+        machine_type=machine_type,
+    )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(selected_fields)
+    for package_row in package_rows:
+        writer.writerow([package_export_value(package_row, field) for field in selected_fields])
+
+    output.seek(0)
+    filename = f"package-{package_name.strip().replace(' ', '_')}-hosts.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @app.get("/export")

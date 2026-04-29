@@ -22,11 +22,29 @@
   <article class="panel">
     <h2>Existing groups</h2>
     <table class="detail-table">
-      <tr><th>Name</th><th>Description</th></tr>
+      <tr><th>Name</th><th>Description</th><th>Actions</th></tr>
       {% for group in groups %}
-      <tr><td>{{ group.name }}</td><td>{{ group.description }}</td></tr>
+      <tr>
+        <td>{{ group.name }}</td>
+        <td>{{ group.description }}</td>
+        <td>
+          <details>
+            <summary>Edit</summary>
+            <form method="post" action="/groups/{{ group.id }}/edit" class="stack compact-stack">
+              <input type="hidden" name="next_url" value="/groups" />
+              <label>Name<input type="text" name="name" value="{{ group.name }}" required /></label>
+              <label>Description<input type="text" name="description" value="{{ group.description }}" /></label>
+              <button type="submit">Save</button>
+            </form>
+            <form method="post" action="/groups/{{ group.id }}/delete" class="stack compact-stack" onsubmit="return confirm('Delete this host group?');">
+              <input type="hidden" name="next_url" value="/groups" />
+              <button type="submit" class="danger">Delete</button>
+            </form>
+          </details>
+        </td>
+      </tr>
       {% else %}
-      <tr><td colspan="2" class="empty">No groups yet.</td></tr>
+      <tr><td colspan="3" class="empty">No groups yet.</td></tr>
       {% endfor %}
     </table>
   </article>

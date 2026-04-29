@@ -43,6 +43,11 @@ class Machine(Base):
         back_populates="machines",
         lazy="selectin",
     )
+    packages: Mapped[list["InstalledPackage"]] = relationship(
+        back_populates="machine",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
 
 
 class HostGroup(Base):
@@ -57,3 +62,18 @@ class HostGroup(Base):
         back_populates="groups",
         lazy="selectin",
     )
+
+
+class InstalledPackage(Base):
+    __tablename__ = "installed_packages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    version: Mapped[str] = mapped_column(String(120), default="")
+    release: Mapped[str] = mapped_column(String(120), default="")
+    arch: Mapped[str] = mapped_column(String(64), default="")
+    source: Mapped[str] = mapped_column(String(64), default="")
+    package_manager: Mapped[str] = mapped_column(String(40), default="", index=True)
+
+    machine: Mapped[Machine] = relationship(back_populates="packages")

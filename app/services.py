@@ -1,9 +1,9 @@
 from typing import Iterable, Optional
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import HostGroup, Machine
+from app.models import HostGroup, InstalledPackage, Machine
 from app.schemas import HostGroupCreate, MachineCreate, MachineFilters
 
 
@@ -26,7 +26,7 @@ SORT_FIELDS = {
 
 
 def build_machine_query(filters: MachineFilters) -> Select[tuple[Machine]]:
-    query = select(Machine).options(selectinload(Machine.groups))
+    query = select(Machine).options(selectinload(Machine.groups), selectinload(Machine.packages))
 
     if filters.q:
         pattern = f"%{filters.q.strip()}%"
@@ -114,7 +114,11 @@ def list_filter_options(db: Session) -> dict[str, list[str]]:
 
 
 def get_machine(db: Session, machine_id: int) -> Optional[Machine]:
-    return db.scalar(select(Machine).options(selectinload(Machine.groups)).where(Machine.id == machine_id))
+    return db.scalar(
+        select(Machine)
+        .options(selectinload(Machine.groups), selectinload(Machine.packages))
+        .where(Machine.id == machine_id)
+    )
 
 
 def _resolve_groups(db: Session, group_ids: list[int]) -> list[HostGroup]:
@@ -123,10 +127,16 @@ def _resolve_groups(db: Session, group_ids: list[int]) -> list[HostGroup]:
     return db.scalars(select(HostGroup).where(HostGroup.id.in_(group_ids))).all()
 
 
+def _build_packages(payload: MachineCreate) -> list[InstalledPackage]:
+    return [InstalledPackage(**package.model_dump()) for package in payload.packages]
+
+
 def create_machine(db: Session, payload: MachineCreate) -> Machine:
-    data = payload.model_dump(exclude={"group_ids"})
+    data = payload.model_dump(exclude={"group_ids", "packages", "packages_provided"})
     machine = Machine(**data)
     machine.groups = _resolve_groups(db, payload.group_ids)
+    if payload.packages_provided:
+        machine.packages = _build_packages(payload)
     db.add(machine)
     db.commit()
     db.refresh(machine)
@@ -138,10 +148,12 @@ def update_machine(db: Session, machine_id: int, payload: MachineCreate) -> Opti
     if machine is None:
         return None
 
-    data = payload.model_dump(exclude={"group_ids"})
+    data = payload.model_dump(exclude={"group_ids", "packages", "packages_provided"})
     for key, value in data.items():
         setattr(machine, key, value)
     machine.groups = _resolve_groups(db, payload.group_ids)
+    if payload.packages_provided:
+        machine.packages = _build_packages(payload)
     db.commit()
     db.refresh(machine)
     return machine
@@ -153,6 +165,28 @@ def create_group(db: Session, payload: HostGroupCreate) -> HostGroup:
     db.commit()
     db.refresh(group)
     return group
+
+
+def update_group(db: Session, group_id: int, payload: HostGroupCreate) -> Optional[HostGroup]:
+    group = db.get(HostGroup, group_id)
+    if group is None:
+        return None
+
+    group.name = payload.name
+    group.description = payload.description
+    db.commit()
+    db.refresh(group)
+    return group
+
+
+def delete_group(db: Session, group_id: int) -> bool:
+    group = db.get(HostGroup, group_id)
+    if group is None:
+        return False
+
+    db.delete(group)
+    db.commit()
+    return True
 
 
 def assign_machine_groups(db: Session, machine_id: int, group_ids: list[int]) -> bool:
@@ -206,18 +240,115 @@ def upsert_machines(db: Session, payloads: list[MachineCreate]) -> int:
     imported = 0
     for payload in payloads:
         existing = db.scalar(select(Machine).where(Machine.name == payload.name))
-        data = payload.model_dump(exclude={"group_ids"})
+        data = payload.model_dump(exclude={"group_ids", "packages", "packages_provided"})
         resolved_groups = _resolve_groups(db, payload.group_ids)
         if existing:
             for key, value in data.items():
                 setattr(existing, key, value)
             if resolved_groups:
                 existing.groups = resolved_groups
+            if payload.packages_provided:
+                existing.packages = _build_packages(payload)
         else:
             machine = Machine(**data)
             machine.groups = resolved_groups
+            if payload.packages_provided:
+                machine.packages = _build_packages(payload)
             db.add(machine)
         imported += 1
 
     db.commit()
     return imported
+
+
+def list_package_summaries(
+    db: Session,
+    search: str = "",
+    package_manager: str = "",
+    os_name: str = "",
+    machine_type: str = "",
+    limit: int = 200,
+):
+    query = (
+        select(
+            InstalledPackage.name.label("name"),
+            func.count(distinct(InstalledPackage.machine_id)).label("host_count"),
+            func.count(InstalledPackage.id).label("install_count"),
+        )
+        .join(InstalledPackage.machine)
+        .group_by(InstalledPackage.name)
+    )
+
+    if search:
+        query = query.where(InstalledPackage.name.ilike(f"%{search.strip()}%"))
+    if package_manager:
+        query = query.where(InstalledPackage.package_manager == package_manager)
+    if os_name:
+        query = query.where(Machine.os_name.ilike(f"%{os_name.strip()}%"))
+    if machine_type:
+        query = query.where(Machine.machine_type == machine_type)
+
+    query = query.order_by(func.count(distinct(InstalledPackage.machine_id)).desc(), InstalledPackage.name.asc()).limit(limit)
+    return db.execute(query).all()
+
+
+def list_package_hosts(
+    db: Session,
+    package_name: str,
+    machine_q: str = "",
+    os_name: str = "",
+    machine_type: str = "",
+):
+    query = (
+        select(InstalledPackage)
+        .options(selectinload(InstalledPackage.machine).selectinload(Machine.groups))
+        .join(InstalledPackage.machine)
+        .where(InstalledPackage.name == package_name)
+        .order_by(Machine.name.asc(), InstalledPackage.version.asc(), InstalledPackage.release.asc())
+    )
+
+    if machine_q:
+        pattern = f"%{machine_q.strip()}%"
+        query = query.where(
+            or_(
+                Machine.name.ilike(pattern),
+                Machine.hostname.ilike(pattern),
+                Machine.fqdn.ilike(pattern),
+                Machine.ipv4.ilike(pattern),
+            )
+        )
+    if os_name:
+        query = query.where(Machine.os_name.ilike(f"%{os_name.strip()}%"))
+    if machine_type:
+        query = query.where(Machine.machine_type == machine_type)
+
+    return db.scalars(query).all()
+
+
+def list_package_filter_options(db: Session) -> dict[str, list[str]]:
+    return {
+        "package_managers": db.scalars(
+            select(InstalledPackage.package_manager)
+            .where(func.length(func.trim(InstalledPackage.package_manager)) > 0)
+            .distinct()
+            .order_by(InstalledPackage.package_manager.asc())
+        ).all(),
+        "os_names": db.scalars(
+            select(Machine.os_name)
+            .join(InstalledPackage.machine)
+            .where(func.length(func.trim(Machine.os_name)) > 0)
+            .distinct()
+            .order_by(Machine.os_name.asc())
+        ).all(),
+    }
+
+
+def package_inventory_stats(db: Session) -> dict[str, int]:
+    total_rows = db.scalar(select(func.count(InstalledPackage.id))) or 0
+    distinct_packages = db.scalar(select(func.count(distinct(InstalledPackage.name)))) or 0
+    covered_hosts = db.scalar(select(func.count(distinct(InstalledPackage.machine_id)))) or 0
+    return {
+        "total_rows": total_rows,
+        "distinct_packages": distinct_packages,
+        "covered_hosts": covered_hosts,
+    }

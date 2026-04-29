@@ -31,6 +31,7 @@
             <tr><th>Reachability</th><td>{{ machine.reachability }}</td></tr>
             <tr><th>Uptime</th><td>{{ machine.uptime_text or 'Unknown' }}</td></tr>
             <tr><th>Vulnerability status</th><td>{{ machine.vulnerability_status }}</td></tr>
+            <tr><th>Installed packages</th><td>{{ machine.packages | length }}</td></tr>
           </table>
         </article>
 
@@ -65,6 +66,49 @@
         <p>{{ machine.notes }}</p>
       </section>
       {% endif %}
+
+      <section class="panel">
+        <div class="chart-head">
+          <div>
+            <h2>Installed packages</h2>
+            <p class="subtle">Package facts imported for this machine.</p>
+          </div>
+          {% if machine.packages %}
+          <a class="secondary" href="/packages?package_name={{ machine.packages[0].name | urlencode }}">Open package view</a>
+          {% endif %}
+        </div>
+        {% if machine.packages %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Version</th>
+                <th>Release</th>
+                <th>Arch</th>
+                <th>Manager</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for package in machine.packages[:120] %}
+              <tr>
+                <td><a class="machine-link" href="/packages?package_name={{ package.name | urlencode }}">{{ package.name }}</a></td>
+                <td>{{ package.version or '-' }}</td>
+                <td>{{ package.release or '-' }}</td>
+                <td>{{ package.arch or '-' }}</td>
+                <td>{{ package.package_manager or '-' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if machine.packages | length > 120 %}
+        <p class="subtle compact-stack">Showing the first 120 packages here. Use the Packages page to search the full inventory.</p>
+        {% endif %}
+        {% else %}
+        <p class="muted">No package facts imported for this host yet.</p>
+        {% endif %}
+      </section>
 
       {% for section_name, section_data in details.items() %}
       <section class="panel">

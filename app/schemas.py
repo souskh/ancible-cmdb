@@ -19,6 +19,26 @@ class HostGroupRead(HostGroupBase):
         from_attributes = True
 
 
+class InstalledPackageBase(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    version: str = Field(default="", max_length=120)
+    release: str = Field(default="", max_length=120)
+    arch: str = Field(default="", max_length=64)
+    source: str = Field(default="", max_length=64)
+    package_manager: str = Field(default="", max_length=40)
+
+
+class InstalledPackageCreate(InstalledPackageBase):
+    pass
+
+
+class InstalledPackageRead(InstalledPackageBase):
+    id: int
+
+    class Config:
+        from_attributes = True
+
+
 class MachineBase(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     os_name: str = Field(min_length=1, max_length=120)
@@ -45,11 +65,14 @@ class MachineBase(BaseModel):
 
 class MachineCreate(MachineBase):
     group_ids: list[int] = Field(default_factory=list)
+    packages: list[InstalledPackageCreate] = Field(default_factory=list)
+    packages_provided: bool = False
 
 
 class MachineRead(MachineBase):
     id: int
     groups: list[HostGroupRead] = Field(default_factory=list)
+    packages: list[InstalledPackageRead] = Field(default_factory=list)
 
     class Config:
         from_attributes = True
